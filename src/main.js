@@ -20,7 +20,9 @@ const CFG = {
   maxWalkTop: 1.5,                    // collider boxes with a top below this are floor, above are obstacles
   mineGap: 1.0,                       // free metres between two mine plates (rules choice, not from a file)
   triggerScale: 0.9,                  // trigger radius = plate radius * this
-  bodyRadius: 0.5,                    // collision radius against obstacles (my choice)
+  playerScale: 2,                     // avatar size multiplier; also scales body radius, speeds and camera distances, UNTUNED
+  mineScale: 2,                       // landmine size multiplier; mine radius, placement and trigger follow it, UNTUNED
+  bodyRadius: 0.5,                    // collision radius against obstacles at scale 1 (my choice)
   walkSpeed: 3.4,                     // m/s, UNTUNED
   crouchSpeed: 1.5,                   // m/s, UNTUNED
   mouseSens: 0.0025,
@@ -35,6 +37,8 @@ const CFG = {
   aiTargetSecs: 12,                   // AI drops a target it has not reached in this time
 };
 const AI = 1 - CFG.human;
+const PS = CFG.playerScale;
+const DIST = { walk: 5.4 * PS, step: 3.6 * PS, boom: 8.5 * PS }; // camera distances, metres
 const STEP = { press: 0.9, tick1: 1.25, tick2: 1.6, resolve: 2.0, safeEnd: 3.3, handover: 1.1, endDelay: 2.6 };
 
 const $ = (id) => document.getElementById(id);
@@ -160,7 +164,7 @@ function resolveWorld(p) {
   const g = world.groundBounds;
   p.x = clamp(p.x, g.min.x + 1, g.max.x - 1);
   p.z = clamp(p.z, g.min.z + 1, g.max.z - 1);
-  for (const o of world.obstacles) pushOutOfBox(p, o.box, CFG.bodyRadius);
+  for (const o of world.obstacles) pushOutOfBox(p, o.box, CFG.bodyRadius * PS);
 }
 
 async function loadWorld() {
@@ -195,7 +199,7 @@ async function loadWorld() {
   mine.scene.updateMatrixWorld(true);
   const mb = new THREE.Box3().setFromObject(mine.scene);
   const ms = mb.getSize(new THREE.Vector3());
-  world.mineRadius = Math.max(ms.x, ms.z) / 2;
+  world.mineRadius = (Math.max(ms.x, ms.z) / 2) * CFG.mineScale; // measured at scale 1, then scaled
   world.triggerRadius = world.mineRadius * CFG.triggerScale;
   world.mineClip = THREE.AnimationClip.findByName(mine.animations, CFG.mineClip);
   need(world.mineClip, `Landmine.glb has no ${CFG.mineClip} animation`);
@@ -231,6 +235,7 @@ class Mine {
     this.y = surfaceY(spec.x, spec.z);
     this.root.position.set(spec.x, this.y, spec.z);
     this.root.rotation.y = spec.yaw;
+    this.root.scale.setScalar(CFG.mineScale);
     this.button = this.root.getObjectByName(CFG.mineButtonNode);
     this.mixer = null; this.action = null; this.held = false; this.ownMat = false;
     scene.add(this.root);
@@ -262,6 +267,7 @@ class Avatar {
     this.index = index;
     this.group = new THREE.Group();
     this.group.rotation.order = 'YXZ';
+    this.group.scale.setScalar(PS);
     this.model = cloneModel(world.playerProto);
     this.model.position.copy(world.playerOffset);
     this.group.add(this.model);
@@ -321,7 +327,7 @@ class Avatar {
   knockOut(fromX, fromZ) {
     let dx = this.pos.x - fromX, dz = this.pos.z - fromZ;
     const d = Math.hypot(dx, dz) || 1; dx /= d; dz /= d;
-    this.fly = { vy: 11, vx: dx * 3.5, vz: dz * 3.5, spin: 7, landed: false };
+    this.fly = { vy: 11 * Math.sqrt(PS), vx: dx * 3.5 * PS, vz: dz * 3.5 * PS, spin: 7, landed: false };
     this.mixer.timeScale = 0;
   }
   update(dt) {
@@ -333,7 +339,7 @@ class Avatar {
       g.rotation.x -= f.spin * dt;
       this.pos.x = g.position.x; this.pos.z = g.position.z;
       const floor = surfaceY(g.position.x, g.position.z);
-      if (g.position.y <= floor + 0.25 && f.vy < 0) { g.position.y = floor + 0.25; g.rotation.x = -Math.PI / 2; f.landed = true; }
+      if (g.position.y <= floor + 0.25 * PS && f.vy < 0) { g.position.y = floor + 0.25 * PS; g.rotation.x = -Math.PI / 2; f.landed = true; }
     }
   }
 }
@@ -353,8 +359,10 @@ class Explosion {
   constructor(x, y, z) {
     this.t = 0; this.done = false; this.fxGone = false;
     this.nFire = 150; this.nSmoke = 60;
-    this.fire = this.makePoints(this.nFire, 1.25, THREE.AdditiveBlending, true);
-    this.smoke = this.makePoints(this.nSmoke, 4.2, THREE.NormalBlending, false);
+    const K = CFG.mineScale; // explosion grows with the mine
+    this.K = K;
+    this.fire = this.makePoints(this.nFire, 1.25 * K, THREE.AdditiveBlending, true);
+    this.smoke = this.makePoints(this.nSmoke, 4.2 * K, THREE.NormalBlending, false);
     this.smoke.points.material.color.set(0x2b2825); this.smoke.points.material.opacity = 0.6;
     for (let i = 0; i < this.nFire; i++) {
       const a = Math.random() * Math.PI * 2, e = Math.random() * 1.1, s = 3 + Math.random() * 11;
@@ -368,15 +376,16 @@ class Explosion {
       this.smoke.vel[i * 3] = Math.cos(a) * s; this.smoke.vel[i * 3 + 1] = 2 + Math.random() * 5; this.smoke.vel[i * 3 + 2] = Math.sin(a) * s;
       this.smoke.life[i] = 1.4 + Math.random() * 1.8;
     }
+    for (const sys of [this.fire, this.smoke]) for (let i = 0; i < sys.vel.length; i++) sys.vel[i] *= K;
     for (const sys of [this.fire, this.smoke]) {
       const n = sys.life.length;
       for (let i = 0; i < n; i++) { sys.pos[i * 3] = x; sys.pos[i * 3 + 1] = y + 0.3; sys.pos[i * 3 + 2] = z; }
       sys.points.geometry.attributes.position.needsUpdate = true;
     }
-    this.light = new THREE.PointLight(0xff9a3c, 220, 40, 2); this.light.position.set(x, y + 1.2, z);
+    this.light = new THREE.PointLight(0xff9a3c, 220 * K * K, 40 * K, 2); this.light.position.set(x, y + 1.2, z);
     this.ring = new THREE.Mesh(new THREE.RingGeometry(0.6, 0.9, 64), new THREE.MeshBasicMaterial({ color: 0xffd9a0, transparent: true, side: THREE.DoubleSide, depthWrite: false }));
     this.ring.rotation.x = -Math.PI / 2; this.ring.position.set(x, y + 0.06, z);
-    this.scorch = new THREE.Mesh(new THREE.CircleGeometry(1.7, 40), new THREE.MeshBasicMaterial({ color: 0x0d0c0a, transparent: true, opacity: 0.85, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 }));
+    this.scorch = new THREE.Mesh(new THREE.CircleGeometry(1.7 * K, 40), new THREE.MeshBasicMaterial({ color: 0x0d0c0a, transparent: true, opacity: 0.85, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 }));
     this.scorch.rotation.x = -Math.PI / 2; this.scorch.position.set(x, y + 0.03, z);
     scene.add(this.light, this.ring, this.scorch);
   }
@@ -406,9 +415,9 @@ class Explosion {
       if (sys.col) sys.points.geometry.attributes.color.needsUpdate = true;
     }
     this.smoke.points.material.opacity = 0.6 * clamp(1 - (this.t - 0.4) / 3.0, 0, 1);
-    this.light.intensity = 220 * Math.exp(-this.t * 5);
+    this.light.intensity = 220 * this.K * this.K * Math.exp(-this.t * 5);
     const rs = 1 + this.t * 26;
-    this.ring.scale.setScalar(rs); this.ring.material.opacity = clamp(1 - this.t / 0.7, 0, 1);
+    this.ring.scale.setScalar(rs * this.K); this.ring.material.opacity = clamp(1 - this.t / 0.7, 0, 1);
     if (this.t > 3.6) this.done = true;
   }
   /** Frees particles, light and ring. The scorch mark stays until the match is cleared. */
@@ -422,7 +431,7 @@ class Explosion {
 }
 
 // ---------------------------------------------------------------- camera rig
-const rig = { yaw: -Math.PI / 2, pitch: 0.42, dist: 5.4, wantDist: 5.4, target: new THREE.Vector3(), shake: 0 };
+const rig = { yaw: -Math.PI / 2, pitch: 0.42, dist: DIST.walk, wantDist: DIST.walk, target: new THREE.Vector3(), shake: 0 };
 const input = { keys: new Set(), dragging: false, locked: false };
 
 function updateCamera(dt, focus) {
@@ -430,7 +439,7 @@ function updateCamera(dt, focus) {
   rig.dist += (rig.wantDist - rig.dist) * (1 - Math.exp(-dt * 4));
   const cp = Math.cos(rig.pitch);
   const off = new THREE.Vector3(Math.sin(rig.yaw) * cp, Math.sin(rig.pitch), Math.cos(rig.yaw) * cp).multiplyScalar(rig.dist);
-  const look = rig.target.clone(); look.y += 1.2;
+  const look = rig.target.clone(); look.y += 1.2 * PS;
   camera.position.copy(look).add(off);
   const floor = surfaceY(camera.position.x, camera.position.z) + 0.35;
   if (camera.position.y < floor) camera.position.y = floor;
@@ -474,7 +483,7 @@ function startMatch(count, live) {
   duel.game = new Game({ mineCount: count, liveSet, firstPlayer: 0 });
   duel.mines = specs.map((s, i) => new Mine(i, s));
   duel.avatars = [0, 1].map((i) => { const av = new Avatar(i); av.hide(); return av; }); // enterTurn shows exactly one
-  rig.pitch = 0.42; rig.wantDist = 5.4;
+  rig.pitch = 0.42; rig.wantDist = DIST.walk;
   $('end').hidden = true; $('menu').hidden = true; $('hud').hidden = false;
   enterTurn();
 }
@@ -495,7 +504,7 @@ function enterTurn() {
   const av = duel.avatars[p], sp = spawnPoint();
   av.show(sp.x, sp.z, Math.PI / 2);
   duel.focusAv = av;
-  rig.yaw = -Math.PI / 2; rig.wantDist = 5.4;
+  rig.yaw = -Math.PI / 2; rig.wantDist = DIST.walk;
   rig.target.set(av.pos.x, av.group.position.y, av.pos.z); // cut, not glide, so nothing appears to teleport
   duel.ai = isAi(p) ? { think: CFG.aiThinkSecs, target: null, targetT: 0, stuckT: 0, mark: { x: av.pos.x, z: av.pos.z } } : null;
   if (isAi(p)) banner('AI turn', 'watch it walk. you are spectating', 'turn', 1.7);
@@ -511,7 +520,7 @@ function beginStep(mine) {
   duel.pres = { res, mine, av, t: 0, from: { x: av.pos.x, z: av.pos.z }, pressed: false, t1: false, t2: false, resolved: false, finished: false };
   av.crouch = false;
   av.play(CFG.clips.step, { once: true, fade: 0.25 });
-  rig.wantDist = 3.6;
+  rig.wantDist = DIST.step;
   updateHud();
 }
 
@@ -539,7 +548,7 @@ function updateStep(dt) {
     av.play(CFG.clips.idle, { fade: 0.35 });
     duel.pres = null;
     duel.phase = 'handover'; duel.t = 0;
-    rig.wantDist = 5.4;
+    rig.wantDist = DIST.walk;
     updateHud();
   }
   if (P.resolved && P.res.boom && P.t >= STEP.resolve + STEP.endDelay) { P.finished = true; duel.pres = null; showEnd(); }
@@ -551,7 +560,7 @@ function detonate(m, player) {
   const ex = new Explosion(m.x, m.y, m.z);
   duel.explosions.push(ex);
   duel.avatars[player].knockOut(m.x, m.z);
-  rig.shake = 1.6; rig.wantDist = 8.5;
+  rig.shake = 1.6; rig.wantDist = DIST.boom;
   sfx.boom();
   const f = $('flash'); f.style.transition = 'none'; f.style.opacity = '0.6';
   requestAnimationFrame(() => { f.style.transition = 'opacity 0.7s ease-out'; f.style.opacity = '0'; });
@@ -616,7 +625,7 @@ function moveAvatar(av, dx, dz, dt) {
   const moving = len > 0.001;
   if (moving) {
     dx /= len; dz /= len;
-    const speed = av.crouch ? CFG.crouchSpeed : CFG.walkSpeed;
+    const speed = (av.crouch ? CFG.crouchSpeed : CFG.walkSpeed) * PS;
     av.pos.x += dx * speed * dt; av.pos.z += dz * speed * dt;
     resolveWorld(av.pos);
     av.yaw += angleDelta(av.yaw, Math.atan2(dx, dz)) * (1 - Math.exp(-dt * 14));
