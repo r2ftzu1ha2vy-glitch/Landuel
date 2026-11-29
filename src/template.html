@@ -154,8 +154,8 @@
     <div class="stat risk"><span>Next step</span><b id="sRisk">0%</b></div>
   </div>
   <div id="players">
-    <div class="chip panel" data-p="0"><div class="name">Player 1</div><div class="role" id="role0">&nbsp;</div></div>
-    <div class="chip panel" data-p="1"><div class="name">Player 2</div><div class="role" id="role1">&nbsp;</div></div>
+    <div class="chip panel" data-p="0"><div class="name">You</div><div class="role" id="role0">&nbsp;</div></div>
+    <div class="chip panel" data-p="1"><div class="name">AI</div><div class="role" id="role1">&nbsp;</div></div>
   </div>
   <div class="tr">
     <button class="small" id="btnMute" type="button" aria-pressed="false">Sound on</button>
@@ -168,17 +168,17 @@
 <div id="menu">
   <div class="card panel">
     <div>
-      <div class="eyebrow">1v1 &middot; turn based &middot; one live mine can end you</div>
+      <div class="eyebrow">You vs AI &middot; turn based &middot; one live mine can end you</div>
       <h1>Landmine<br><span>Duel</span></h1>
     </div>
-    <p class="lede">The field is covered in landmines and they all look the same. Some are live, the rest are duds. Take turns walking onto one. Dud: your opponent goes next. Live: you lose.</p>
+    <p class="lede">The field is covered in landmines and they all look the same. Some are live, the rest are duds. Take turns with the AI walking onto one. Dud: your opponent goes next. Live: you lose.</p>
     <ul class="rules">
-      <li><b>1</b><span>Player 1 walks first. Step on any mine to end your turn.</span></li>
-      <li><b>2</b><span>A dud clicks and stays down, then the other player walks. The player waiting spectates.</span></li>
+      <li><b>1</b><span>You walk first. Step on any mine to end your turn.</span></li>
+      <li><b>2</b><span>A dud clicks and stays down, then the AI walks from the spawn while you spectate it. Only the walker is on the field.</span></li>
       <li><b>3</b><span>Pressed mines are known safe, so the odds get worse every round.</span></li>
     </ul>
     <div class="sliders">
-      <label class="slider" for="inCount"><span class="row"><span class="eyebrow">Landmines on the field</span><output id="outCount">120</output></span><input id="inCount" type="range" min="20" max="250" step="5" value="120"></label>
+      <label class="slider" for="inCount"><span class="row"><span class="eyebrow">Landmines on the field</span><output id="outCount">120</output></span><input id="inCount" type="range" min="32" max="128" step="4" value="120"></label>
       <label class="slider" for="inLive"><span class="row"><span class="eyebrow">Of those, live</span><output id="outLive">6</output></span><input id="inLive" type="range" min="1" max="30" step="1" value="6"></label>
       <div class="odds" id="odds"></div>
     </div>
